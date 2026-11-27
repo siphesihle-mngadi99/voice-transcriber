@@ -66,6 +66,17 @@ def test_api_recordings_and_export(client):
         res = client.get(f"/api/audio/{rec_id}", headers={"Range": "bytes=999999-"})
         assert res.status_code == 416
 
+        # 4. Failed recording state exposes error_message
+        database.update_recording_status(rec_id, status="failed", error_message="Disk full error")
+        res = client.get(f"/api/recordings/{rec_id}")
+        assert res.status_code == 200
+        assert res.json()["recording"]["status"] == "failed"
+        assert res.json()["recording"]["error_message"] == "Disk full error"
+
+        # 5. Malformed summary JSON is rejected by save_recording_summary
+        with pytest.raises(Exception):
+            database.save_recording_summary(rec_id, "{not-valid-json")
+
     finally:
         database.delete_recording(rec_id)
         if dummy_file.exists():

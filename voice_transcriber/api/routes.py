@@ -80,7 +80,6 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -175,9 +174,14 @@ async def upload_audio(
     saved_path = UPLOAD_DIR / saved_filename
 
     # Stream file to disk in 1MB chunks to handle multi-gigabyte files with low RAM
-    with open(saved_path, "wb") as buffer:
-        while chunk := await file.read(1024 * 1024):
-            buffer.write(chunk)
+    try:
+        with open(saved_path, "wb") as buffer:
+            while chunk := await file.read(1024 * 1024):
+                buffer.write(chunk)
+    except Exception as exc:
+        if saved_path.exists():
+            saved_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"File write failed: {exc}")
 
     # Register in database
     create_recording(

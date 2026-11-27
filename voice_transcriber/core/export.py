@@ -22,31 +22,30 @@ from reportlab.pdfgen import canvas
 from voice_transcriber.config import EXPORT_DIR
 
 
+def _split_timestamp(seconds: float):
+    total_ms = max(0, int(round(seconds * 1000)))
+    total_sec, millis = divmod(total_ms, 1000)
+    hours, rem = divmod(total_sec, 3600)
+    minutes, secs = divmod(rem, 60)
+    return hours, minutes, secs, millis
+
+
 def format_timestamp_hms(seconds: float) -> str:
     """Formats seconds into HH:MM:SS format."""
-    total_sec = int(seconds)
-    hours = total_sec // 3600
-    minutes = (total_sec % 3600) // 60
-    secs = total_sec % 60
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+    h, m, s, _ = _split_timestamp(seconds)
+    return f"{h:02d}:{m:02d}:{s:02d}"
 
 
 def format_timestamp_srt(seconds: float) -> str:
     """Formats seconds into SRT format: HH:MM:SS,mmm"""
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = int(seconds % 60)
-    millis = int(round((seconds - int(seconds)) * 1000))
-    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+    h, m, s, ms = _split_timestamp(seconds)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 def format_timestamp_vtt(seconds: float) -> str:
     """Formats seconds into WebVTT format: HH:MM:SS.mmm"""
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = int(seconds % 60)
-    millis = int(round((seconds - int(seconds)) * 1000))
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}.{millis:03d}"
+    h, m, s, ms = _split_timestamp(seconds)
+    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
 
 
 def _clean_unicode_punct(text: str) -> str:

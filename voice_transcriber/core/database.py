@@ -182,7 +182,10 @@ def delete_recording(rec_id: str) -> None:
         conn.commit()
 
 
-def save_recording_summary(rec_id: str, summary_json: str) -> None:
+def save_recording_summary(rec_id: str, summary_json: Optional[str]) -> None:
+    if summary_json is not None:
+        import json
+        json.loads(summary_json)
     with get_connection() as conn:
         conn.execute("UPDATE recordings SET summary_json = ? WHERE id = ?", (summary_json, rec_id))
         conn.commit()

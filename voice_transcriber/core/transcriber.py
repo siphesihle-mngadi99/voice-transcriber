@@ -88,6 +88,7 @@ def transcribe_recording(
         )
 
         extracted_segments: List[Dict[str, Any]] = []
+        last_db_progress = 25
 
         for seg in segments_generator:
             extracted_segments.append({
@@ -102,7 +103,9 @@ def transcribe_recording(
             progress_val = 25.0 + (current_time / total_duration) * 60.0
             progress_val = min(85.0, round(progress_val, 1))
 
-            update_recording_status(recording_id, status="transcribing", progress=progress_val)
+            if int(progress_val) > last_db_progress:
+                last_db_progress = int(progress_val)
+                update_recording_status(recording_id, status="transcribing", progress=progress_val)
             if progress_callback:
                 progress_callback(progress_val, seg.text.strip())
 

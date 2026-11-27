@@ -324,6 +324,9 @@ def summarize_recording(
                 "message": "No LLM provider configured. Please provide a free Groq or Gemini API key, or launch local Ollama.",
             }
 
+    # Clear any stale summary before running the new LLM request
+    save_recording_summary(rec_id, None)
+
     # Execute request with chosen provider
     notes = None
     if chosen_provider == "groq":

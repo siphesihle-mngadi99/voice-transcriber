@@ -66,35 +66,31 @@ def get_local_ip() -> str:
 
 
 def start_ngrok_tunnel(port: int, authtoken: str, domain: Optional[str] = None) -> Optional[str]:
-    """Starts an ngrok tunnel using the official ngrok SDK (no external binary needed)."""
+    """Starts an ngrok tunnel using the official ngrok SDK. Must be called
+    synchronously BEFORE any asyncio event loop starts (i.e., before uvicorn.run).
+    The listener is stored as a module-level global to prevent garbage collection.
+    """
+    global _NGROK_LISTENER
     try:
         import ngrok as ngrok_sdk
-        clean_dom = None
+        ngrok_sdk.set_auth_token(authtoken.strip())
+        kwargs = {}
         if domain and domain.strip():
-            clean_dom = domain.strip().replace("https://", "").replace("http://", "").rstrip("/")
-        kwargs = {"authtoken": authtoken.strip()}
-        if clean_dom:
-            kwargs["domain"] = clean_dom
+            kwargs["domain"] = domain.strip().replace("https://", "").replace("http://", "").rstrip("/")
         listener = ngrok_sdk.forward(port, **kwargs)
         url = listener.url()
         if url and url.startswith("http://"):
             url = "https://" + url[len("http://"):]
+        # Pin to module global so it never gets garbage collected
+        _NGROK_LISTENER = listener
         return url
     except Exception as e:
-        print(f" [!] Ngrok tunnel initialization failed: {e}")
-        # Fall back to pyngrok if official SDK fails
-        try:
-            from pyngrok import ngrok as pyngrok
-            pyngrok.set_auth_token(authtoken.strip())
-            options = {"proto": "http", "addr": port}
-            if domain and domain.strip():
-                clean_dom = domain.strip().replace("https://", "").replace("http://", "").rstrip("/")
-                options["domain"] = clean_dom
-            tunnel = pyngrok.connect(**options)
-            return str(tunnel.public_url).replace("http://", "https://")
-        except Exception as e2:
-            print(f" [!] Pyngrok fallback also failed: {e2}")
-            return None
+        print(f" [!] Ngrok tunnel failed: {type(e).__name__}: {e}")
+        return None
+
+
+# Module-level reference to keep the ngrok listener alive
+_NGROK_LISTENER = None
 
 
 def start_tunnel_thread(port: int, on_url_found):
@@ -169,7 +165,7 @@ def main():
                 ngrok_active = True
                 print_banner(public_url=public_url)
             else:
-                print(" [!] Falling back to Cloudflare Tunnel...")
+                print(" [!] Ngrok failed. Falling back to Cloudflare Tunnel...")
                 public_url_container = []
 
                 def on_url(url):
@@ -192,13 +188,10 @@ def main():
                 print_banner(public_url=url)
 
             tunnel_proc = start_tunnel_thread(PORT, on_url)
-
-            # Give the tunnel up to 4 seconds to output the initial link
             for _ in range(20):
                 if public_url_container:
                     break
                 time.sleep(0.2)
-
             if not public_url_container:
                 print_banner()
     else:
@@ -210,7 +203,7 @@ def main():
             host=HOST,
             port=PORT,
             log_level="warning",
-            reload=True,
+            reload="--dev" in sys.argv,
         )
     finally:
         if tunnel_proc:
