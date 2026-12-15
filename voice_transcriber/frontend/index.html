@@ -273,7 +273,19 @@
         </div>
       </div>
 
-      <!-- Real WaveSurfer Waveform Playback Deck -->
+        <!-- Failed / Interrupted Recording Banner with Retry -->
+        <div id="recordingErrorBanner" class="hidden bg-[#faf6ed] border-2 border-[#ff2f11] p-4 flex flex-wrap items-center justify-between gap-3 shadow-[3px_3px_0px_#191717]">
+          <div class="space-y-0.5 min-w-0 flex-1">
+            <span class="aya-badge-red text-[10px] font-mono font-black">TRANSCRIPTION FAILED</span>
+            <p id="recordingErrorMessage" class="text-xs sm:text-sm font-mono font-bold text-[#191717] break-words"></p>
+          </div>
+          <button id="retryTranscribeBtn" class="aya-btn-red py-2 px-4 text-xs uppercase font-mono font-black flex items-center gap-1.5 shrink-0">
+            <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+            <span>RETRY TRANSCRIPTION</span>
+          </button>
+        </div>
+
+        <!-- Real WaveSurfer Waveform Playback Deck -->
       <div class="space-y-2.5 bg-[#faf6ed] border-2 border-[#191717] p-3 sm:p-4 shadow-[3px_3px_0px_#191717]">
         <div class="flex items-center justify-between text-[11px] font-mono text-[#191717] font-bold">
           <span class="flex items-center gap-1.5 text-[#ff2f11]">
@@ -381,7 +393,7 @@
           <p class="font-stage font-black text-sm text-[#191717] uppercase tracking-wide">
             SYNTHESIZING EXECUTIVE BRIEF & EXTRACTING ACTIONABLE NOTES...
           </p>
-          <p class="text-xs font-mono text-[#191717]/60">Processing with Groq 120B High-Speed Inference</p>
+          <p class="text-xs font-mono text-[#191717]/60">Analyzing full transcript (chunked automatically for long recordings)</p>
         </div>
 
         <!-- Populated Structured Cards (High-Hierarchy Magazine Spread) -->
@@ -606,8 +618,8 @@
           <label class="block font-bold text-[#191717] uppercase mb-1">Provider Engine</label>
           <select id="llmProviderSelect" class="w-full bg-[#faf6ed] border-2 border-[#191717] p-2 text-xs font-mono font-bold text-[#191717] focus:outline-none focus:bg-white shadow-[2px_2px_0px_#191717]">
             <option value="auto">Auto-Detect Available Provider</option>
-            <option value="groq">Groq (Llama 3.3 70B - Recommended Free)</option>
-            <option value="gemini">Google Gemini 1.5 Flash (Free)</option>
+            <option value="groq">Groq Cloud (Fast Multi-Model - Recommended)</option>
+            <option value="gemini">Google Gemini 2.5 Flash</option>
             <option value="ollama">Local Ollama (100% Offline)</option>
           </select>
         </div>
@@ -640,6 +652,23 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Access Passcode Gate Overlay (Only shown when APP_ACCESS_CODE is configured) -->
+  <div id="authGateModal" class="hidden fixed inset-0 bg-[#191717]/95 backdrop-blur-sm z-[100] flex items-center justify-center p-4 font-mono">
+    <form id="authGateForm" class="bg-[#f1ead8] border-2 border-[#191717] max-w-sm w-full p-6 shadow-[8px_8px_0px_#ff2f11] space-y-4">
+      <div class="flex items-center gap-3 pb-3 border-b-2 border-[#191717]/15">
+        <div class="w-9 h-9 bg-[#ff2f11] border-2 border-[#191717] flex items-center justify-center font-stage font-black text-white text-sm shrink-0">VS</div>
+        <div>
+          <span class="aya-badge-black text-[10px]">PRIVATE VAULT</span>
+          <h3 class="font-stage font-black text-base text-[#191717] uppercase mt-0.5">ENTER ACCESS CODE</h3>
+        </div>
+      </div>
+      <p class="text-xs font-sans text-[#191717]/80">This VoiceScribe server is passcode-protected. Enter your code once to unlock this device for 30 days.</p>
+      <input type="password" id="authPasscodeInput" autocomplete="current-password" placeholder="Access passcode" class="w-full bg-[#faf6ed] border-2 border-[#191717] px-3.5 py-2.5 text-sm text-[#191717] focus:outline-none focus:bg-white font-mono shadow-[2px_2px_0px_#191717]" required>
+      <p id="authErrorMsg" class="hidden text-xs font-mono font-bold text-[#ff2f11]"></p>
+      <button type="submit" id="authUnlockBtn" class="aya-btn-red w-full py-2.5 px-4 text-xs uppercase font-black tracking-wider">UNLOCK VOICESCRIBE</button>
+    </form>
   </div>
 
   <script src="/static/app.js"></script>

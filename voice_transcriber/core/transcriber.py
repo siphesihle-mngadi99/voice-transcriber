@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Callable
+import logging
 import faster_whisper
 from voice_transcriber.config import (
     DEFAULT_MODEL_SIZE,
@@ -8,6 +9,7 @@ from voice_transcriber.config import (
     CPU_THREADS,
     BEAM_SIZE,
     VAD_FILTER,
+    BROWSER_PLAYABLE_EXTENSIONS,
 )
 from voice_transcriber.core.audio import probe_audio, normalize_and_convert_audio
 from voice_transcriber.core.diarizer import diarize_segments
@@ -15,6 +17,8 @@ from voice_transcriber.core.database import (
     update_recording_status,
     save_segments,
 )
+
+logger = logging.getLogger("voicescribe.transcriber")
 
 # Global model cache to avoid reloading weights repeatedly
 _MODEL_CACHE: Dict[str, faster_whisper.WhisperModel] = {}
@@ -47,9 +51,10 @@ def transcribe_recording(
     4. Distinguish speakers using acoustic diarization
     5. Persist segments and status to SQLite database
     """
+    normalized_path: Optional[Path] = None
     try:
         # Step 1: Probe metadata
-        update_recording_status(recording_id, status="preprocessing", progress=5.0)
+        update_recording_status(recording_id, status="preprocessing", progress=5.0, clear_error=True)
         if progress_callback:
             progress_callback(5.0, "Probing audio stream...")
 
@@ -116,13 +121,26 @@ def transcribe_recording(
                 progress_callback(88.0, "Identifying speakers...")
             extracted_segments = diarize_segments(normalized_path, extracted_segments)
 
-        # Step 5: Save to Database & Complete
+        # Step 5: Save to Database, release huge temp WAV if original is browser-playable
         save_segments(recording_id, extracted_segments)
+        cleanup_wav = (
+            normalized_path is not None
+            and original_file_path.suffix.lower() in BROWSER_PLAYABLE_EXTENSIONS
+            and normalized_path != original_file_path
+        )
+        if cleanup_wav:
+            try:
+                normalized_path.unlink(missing_ok=True)
+            except Exception as clean_exc:
+                logger.warning("Could not delete temp WAV %s: %s", normalized_path, clean_exc)
+
         update_recording_status(
             recording_id,
             status="completed",
             progress=100.0,
             duration=total_duration,
+            clear_error=True,
+            clear_processed_path=cleanup_wav,
         )
 
         if progress_callback:
@@ -132,6 +150,7 @@ def transcribe_recording(
 
     except Exception as exc:
         err_msg = str(exc)
+        logger.exception("Transcription failed for %s: %s", recording_id, err_msg)
         update_recording_status(
             recording_id,
             status="failed",

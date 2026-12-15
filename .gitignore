@@ -28,6 +28,8 @@ data/*.db
 data/*.sqlite
 data/llm_config.json
 data/*.txt
+data/*.log
+data/*.log.*
 .cache/
 models/
 

@@ -79,6 +79,8 @@ def update_recording_status(
     duration: Optional[float] = None,
     processed_path: Optional[str] = None,
     error_message: Optional[str] = None,
+    clear_error: bool = False,
+    clear_processed_path: bool = False,
 ) -> None:
     with get_connection() as conn:
         updates = ["status = ?"]
@@ -90,10 +92,14 @@ def update_recording_status(
         if duration is not None:
             updates.append("duration = ?")
             params.append(duration)
-        if processed_path is not None:
+        if clear_processed_path:
+            updates.append("processed_path = NULL")
+        elif processed_path is not None:
             updates.append("processed_path = ?")
             params.append(processed_path)
-        if error_message is not None:
+        if clear_error:
+            updates.append("error_message = NULL")
+        elif error_message is not None:
             updates.append("error_message = ?")
             params.append(error_message)
 
@@ -101,6 +107,21 @@ def update_recording_status(
         query = f"UPDATE recordings SET {', '.join(updates)} WHERE id = ?"
         conn.execute(query, params)
         conn.commit()
+
+
+def recover_interrupted_recordings() -> int:
+    """Marks in-flight recordings left behind by a crash/reboot as failed so the user can retry them."""
+    with get_connection() as conn:
+        cur = conn.execute(
+            """
+            UPDATE recordings
+            SET status = 'failed',
+                error_message = 'Interrupted by server restart. Click Retry to transcribe again.'
+            WHERE status IN ('uploaded', 'queued', 'preprocessing', 'normalizing', 'transcribing', 'diarizing')
+            """
+        )
+        conn.commit()
+        return cur.rowcount
 
 
 def save_segments(rec_id: str, segments: List[Dict[str, Any]]) -> None:

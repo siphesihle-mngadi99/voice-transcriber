@@ -174,6 +174,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const saveRenameBtn = document.getElementById("saveRenameBtn");
   const cancelRenameBtn = document.getElementById("cancelRenameBtn");
 
+  // Auth Gate & Retry Elements
+  const authGateModal = document.getElementById("authGateModal");
+  const authGateForm = document.getElementById("authGateForm");
+  const authPasscodeInput = document.getElementById("authPasscodeInput");
+  const authErrorMsg = document.getElementById("authErrorMsg");
+  const recordingErrorBanner = document.getElementById("recordingErrorBanner");
+  const recordingErrorMessage = document.getElementById("recordingErrorMessage");
+  const retryTranscribeBtn = document.getElementById("retryTranscribeBtn");
+
   // AYA Poster Speaker Badges
   const PERFORMER_PALETTES = [
     { badge: "bg-[#ff2f11] text-white border-2 border-[#191717] shadow-[2px_2px_0px_#191717]", dot: "bg-white" },
@@ -289,8 +298,57 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!isRecording) drawIdleOscilloscope();
   });
 
-  // --- Initial Load ---
-  loadRecordingsList();
+  // --- Auth Gate Check & Initial Load ---
+  async function checkAuthAndBoot() {
+    try {
+      const res = await fetch("/api/auth/status");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.auth_required && !data.authenticated) {
+          if (authGateModal) authGateModal.classList.remove("hidden");
+          if (authPasscodeInput) authPasscodeInput.focus();
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn("Auth status check failed", e);
+    }
+    loadRecordingsList();
+  }
+
+  if (authGateForm) {
+    authGateForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (authErrorMsg) authErrorMsg.classList.add("hidden");
+      const passcode = (authPasscodeInput ? authPasscodeInput.value : "").trim();
+      if (!passcode) return;
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passcode }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          if (authErrorMsg) {
+            authErrorMsg.textContent = err.detail || "Invalid passcode";
+            authErrorMsg.classList.remove("hidden");
+          }
+          return;
+        }
+        if (authGateModal) authGateModal.classList.add("hidden");
+        if (authPasscodeInput) authPasscodeInput.value = "";
+        loadRecordingsList();
+      } catch (err) {
+        if (authErrorMsg) {
+          authErrorMsg.textContent = "Connection failed. Try again.";
+          authErrorMsg.classList.remove("hidden");
+        }
+      }
+    });
+  }
+
+  checkAuthAndBoot();
 
   // --- 3. WaveSurfer.js Real Waveform Initialization ---
   function initWaveSurfer(audioUrl) {
@@ -431,7 +489,20 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!isRecording) {
       try {
         micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaRecorder = new MediaRecorder(micStream);
+        const mimeCandidates = [
+          { mime: "audio/webm;codecs=opus", ext: "webm" },
+          { mime: "audio/webm", ext: "webm" },
+          { mime: "audio/mp4", ext: "m4a" },
+          { mime: "audio/ogg;codecs=opus", ext: "ogg" },
+        ];
+        const chosenMime = (window.MediaRecorder && MediaRecorder.isTypeSupported)
+          ? mimeCandidates.find((c) => MediaRecorder.isTypeSupported(c.mime))
+          : null;
+        mediaRecorder = chosenMime
+          ? new MediaRecorder(micStream, { mimeType: chosenMime.mime })
+          : new MediaRecorder(micStream);
+        const recMime = (chosenMime && chosenMime.mime) || mediaRecorder.mimeType || "audio/webm";
+        const recExt = (chosenMime && chosenMime.ext) || (recMime.includes("mp4") ? "m4a" : "webm");
         audioChunks = [];
         recordStartTime = Date.now();
 
@@ -440,11 +511,11 @@ document.addEventListener("DOMContentLoaded", () => {
         };
 
         mediaRecorder.onstop = () => {
-          const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+          const audioBlob = new Blob(audioChunks, { type: recMime });
           const recordedFile = new File(
             [audioBlob],
-            `Memo_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.webm`,
-            { type: "audio/webm" }
+            `Memo_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${recExt}`,
+            { type: recMime }
           );
           handleFile(recordedFile);
           micStream.getTracks().forEach((t) => t.stop());
@@ -551,7 +622,7 @@ document.addEventListener("DOMContentLoaded", () => {
         progressPercent.textContent = `${Math.round(progress)}%`;
 
         if (data.message) {
-          progressStatusText.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-[#ff2f11] animate-ping"></span> ${data.message.toUpperCase()}`;
+          progressStatusText.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-[#ff2f11] animate-ping"></span> ${escapeHtml(data.message.toUpperCase())}`;
           liveTranscriptPreview.textContent = `> ${data.message}`;
         }
 
@@ -564,8 +635,9 @@ document.addEventListener("DOMContentLoaded", () => {
           }, 800);
         } else if (progress < 0) {
           eventSource.close();
-          progressStatusText.innerHTML = `<span class="text-[#ff2f11] font-bold">⚠️ ${data.message}</span>`;
+          progressStatusText.innerHTML = `<span class="text-[#ff2f11] font-bold">[ERROR] ${escapeHtml(data.message)}</span>`;
           startTranscribeBtn.disabled = false;
+          loadRecordingsList();
         }
       } catch (err) {
         console.error(err);
@@ -585,8 +657,9 @@ document.addEventListener("DOMContentLoaded", () => {
             loadRecordingsList();
           } else if (rec && rec.status === "failed") {
             if (eventSource) eventSource.close();
-            progressStatusText.innerHTML = `<span class="text-[#ff2f11] font-bold">⚠️ ${rec.error_message || "Transcription failed"}</span>`;
+            progressStatusText.innerHTML = `<span class="text-[#ff2f11] font-bold">[ERROR] ${escapeHtml(rec.error_message || "Transcription failed")}</span>`;
             startTranscribeBtn.disabled = false;
+            loadRecordingsList();
           } else {
             // Still transcribing on server: retry SSE stream in 3 seconds
             setTimeout(() => {
@@ -598,6 +671,40 @@ document.addEventListener("DOMContentLoaded", () => {
         })
         .catch(() => {});
     };
+  }
+
+  // --- Retry Failed Recording ---
+  if (retryTranscribeBtn) {
+    retryTranscribeBtn.addEventListener("click", async () => {
+      if (!currentRecordingId) return;
+      retryTranscribeBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/recordings/${currentRecordingId}/retry`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model_name: selectedModel,
+            enable_diarization: diarizationToggle ? diarizationToggle.checked : true,
+          }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || "Retry failed");
+        }
+        if (recordingErrorBanner) recordingErrorBanner.classList.add("hidden");
+        progressContainer.classList.remove("hidden");
+        progressBar.style.width = "2%";
+        progressPercent.textContent = "2%";
+        progressStatusText.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-[#ff2f11] animate-ping"></span> RE-QUEUED FOR TRANSCRIPTION...`;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        subscribeToEvents(currentRecordingId);
+        loadRecordingsList();
+      } catch (err) {
+        alert("Retry Error: " + err.message);
+      } finally {
+        retryTranscribeBtn.disabled = false;
+      }
+    });
   }
 
   // --- Load Recording Details ---
@@ -616,6 +723,20 @@ document.addEventListener("DOMContentLoaded", () => {
       totalTimeDisplay.textContent = formatTime(rec.duration || 0);
       if (dockTotalTimeDisplay) dockTotalTimeDisplay.textContent = formatTime(rec.duration || 0);
       segmentCount.textContent = `${currentSegments.length} segments`;
+
+      // Surface failed or in-progress status clearly instead of a silent empty transcript
+      if (recordingErrorBanner) {
+        if (rec.status === "failed") {
+          recordingErrorMessage.textContent = rec.error_message || "Transcription failed. Click Retry to run again.";
+          recordingErrorBanner.classList.remove("hidden");
+        } else {
+          recordingErrorBanner.classList.add("hidden");
+        }
+      }
+      if (["uploaded", "queued", "preprocessing", "normalizing", "transcribing", "diarizing"].includes(rec.status)) {
+        progressContainer.classList.remove("hidden");
+        subscribeToEvents(recId);
+      }
 
       // Initialize WaveSurfer
       initWaveSurfer(`/api/audio/${recId}`);
@@ -1401,11 +1522,17 @@ document.addEventListener("DOMContentLoaded", () => {
           item.id === currentRecordingId ? "border-[#ff2f11] bg-[#faf6ed]" : ""
         }`;
 
+        const statusPill = item.status === "failed"
+          ? `<span class="text-[#ff2f11] font-black uppercase">FAILED</span>`
+          : (item.status && item.status !== "completed"
+              ? `<span class="text-[#1b4cf4] font-black uppercase">${escapeHtml(item.status)}</span>`
+              : `<span>${item.duration ? formatTime(item.duration) : "READY"}</span>`);
+
         row.innerHTML = `
           <div class="truncate flex-1 pr-2">
             <h4 class="text-xs font-stage font-black text-[#191717] group-hover:text-[#ff2f11] truncate uppercase">${escapeHtml(item.title || item.filename)}</h4>
             <div class="flex items-center gap-2 text-[10px] font-mono text-[#191717]/70 font-bold mt-1">
-              <span>${item.duration ? formatTime(item.duration) : item.status}</span>
+              ${statusPill}
               <span>&bull;</span>
               <span>${item.created_at ? item.created_at.slice(0, 10) : ""}</span>
             </div>

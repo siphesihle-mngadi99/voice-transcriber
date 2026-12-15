@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import threading
 import time
+import logging
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
@@ -14,7 +16,14 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import uvicorn
-from voice_transcriber.config import HOST, PORT
+from voice_transcriber.config import HOST, PORT, LOG_FILE
+
+logger = logging.getLogger("voicescribe.runner")
+if not logger.handlers:
+    logger.setLevel(logging.INFO)
+    _fh = RotatingFileHandler(str(LOG_FILE), maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8")
+    _fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+    logger.addHandler(_fh)
 
 # Add cloudflared directory to PATH if not already there
 CLOUDFLARED_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "cloudflared"
@@ -83,10 +92,45 @@ def start_ngrok_tunnel(port: int, authtoken: str, domain: Optional[str] = None) 
             url = "https://" + url[len("http://"):]
         # Pin to module global so it never gets garbage collected
         _NGROK_LISTENER = listener
+        logger.info("Ngrok tunnel active at %s", url)
         return url
     except Exception as e:
+        logger.error("Ngrok tunnel failed: %s: %s", type(e).__name__, e)
         print(f" [!] Ngrok tunnel failed: {type(e).__name__}: {e}")
         return None
+
+
+def start_ngrok_watchdog(port: int, authtoken: str, domain: Optional[str], public_url: str):
+    """Monitors the public ngrok endpoint every 60s and reconnects after sleep/Wi-Fi drops."""
+    import requests
+
+    def _watch():
+        failures = 0
+        while True:
+            time.sleep(60)
+            try:
+                res = requests.get(f"{public_url}/api/auth/status", timeout=8)
+                if res.status_code < 500:
+                    failures = 0
+                    continue
+            except Exception:
+                pass
+            failures += 1
+            if failures >= 2:
+                logger.warning("Ngrok endpoint unreachable (%d checks) — attempting reconnect...", failures)
+                try:
+                    import ngrok as ngrok_sdk
+                    ngrok_sdk.kill()
+                except Exception:
+                    pass
+                time.sleep(2)
+                new_url = start_ngrok_tunnel(port, authtoken, domain)
+                if new_url:
+                    logger.info("Ngrok tunnel reconnected: %s", new_url)
+                    failures = 0
+
+    t = threading.Thread(target=_watch, name="ngrok-watchdog", daemon=True)
+    t.start()
 
 
 # Module-level reference to keep the ngrok listener alive
@@ -163,6 +207,7 @@ def main():
             public_url = start_ngrok_tunnel(PORT, ngrok_token, ngrok_domain)
             if public_url:
                 ngrok_active = True
+                start_ngrok_watchdog(PORT, ngrok_token, ngrok_domain, public_url)
                 print_banner(public_url=public_url)
             else:
                 print(" [!] Ngrok failed. Falling back to Cloudflare Tunnel...")
